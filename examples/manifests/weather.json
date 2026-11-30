@@ -1,0 +1,55 @@
+{
+  "name": "get_weather",
+  "title": "Current weather",
+  "description": "Returns the current temperature (Celsius) and conditions for a city.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "city": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "city"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "city": {
+        "type": "string"
+      },
+      "temp_c": {
+        "type": "number"
+      },
+      "conditions": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "city",
+      "temp_c",
+      "conditions"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": true
+  },
+  "version": "1.0.0",
+  "endpoint": "http://127.0.0.1:9001/nlip",
+  "transport": "nlip",
+  "tags": [
+    "weather"
+  ],
+  "examples": [
+    {
+      "description": "Weather in Paris",
+      "input": {
+        "city": "Paris"
+      }
+    }
+  ]
+}

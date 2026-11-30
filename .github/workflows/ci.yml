@@ -1,0 +1,59 @@
+name: CI
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "${{ matrix.python }}" }
+      - run: pip install -e ".[dev]"
+      - run: pytest -q
+      - name: Offline scan of example manifests (poisoned one must fail)
+        run: |
+          safereg scan examples/manifests/weather.json
+          if safereg scan examples/manifests/poisoned.json; then echo "poisoned manifest passed!"; exit 1; fi
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install build
+      - run: python -m build
+      - run: pip install dist/*.whl
+      - name: Installed wheel serves evidence outside the source checkout
+        run: |
+          cd "$(mktemp -d)"
+          python - <<'PY'
+          import asyncio
+          import httpx
+          from safereg.app import create_app
+          from safereg.config import Settings
+
+          async def check():
+              app = create_app(Settings(db_path=":memory:", monitor_interval=0))
+              async with app.router.lifespan_context(app):
+                  async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                      response = await client.get("/api/benchmarks")
+                      assert response.status_code == 200
+                      assert response.json()["detector_matches"] is True
+          asyncio.run(check())
+          PY
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -e ".[dev]"
+      - run: docker build -t nlip-safe-registry:ci .
+      - run: pytest -q tests/test_container.py
+        env:
+          SAFEREG_TEST_IMAGE: nlip-safe-registry:ci

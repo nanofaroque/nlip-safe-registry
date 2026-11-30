@@ -1,0 +1,21 @@
+# Scheduled XPIA sweep against the deployed registry.
+# Requires repo secrets: SAFEREG_URL (e.g. https://registry.example.org) and SAFEREG_ADMIN_TOKEN.
+name: XPIA monitor
+on:
+  schedule:
+    - cron: "*/15 * * * *"   # every 15 minutes
+  workflow_dispatch:
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger monitor sweep
+        env:
+          URL: ${{ secrets.SAFEREG_URL }}
+          TOKEN: ${{ secrets.SAFEREG_ADMIN_TOKEN }}
+        run: |
+          set -euo pipefail
+          out=$(curl -fsS -X POST "$URL/api/admin/monitor/run" -H "Authorization: Bearer $TOKEN")
+          echo "$out"
+          echo "### XPIA sweep" >> "$GITHUB_STEP_SUMMARY"
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"; echo "$out" >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"

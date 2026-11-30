@@ -1,0 +1,225 @@
+\documentclass[sigplan,screen,nonacm]{acmart}
+
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,fit,backgrounds}
+\usepackage{microtype}
+\usepackage{xurl}
+\AtBeginEnvironment{thebibliography}{\interlinepenalty=10000}
+\setlength{\emergencystretch}{2em}
+\setcopyright{none}
+\settopmatter{printacmref=false,printfolios=true}
+\citestyle{acmnumeric}
+
+\newcommand{\eshika}{\textsc{Eshika}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\verified}{\mathsf{verified}}
+\newcommand{\rank}{\operatorname{rank}}
+\newcommand{\deliver}{\operatorname{deliver}}
+\input{results.tex}
+
+\title[Eshika: A Reference Monitor over NLIP]{Eshika: A Reference Monitor for Untrusted Tool Providers over NLIP}
+\author{Md Omar Faroque}
+\email{omarfaroque@microsoft.com}
+\affiliation{%
+  \institution{Microsoft}
+  \city{}
+  \country{USA}
+}
+
+\begin{document}
+
+\begin{abstract}
+Remote tool providers supply both the descriptions that influence an agent's choices and the responses that influence its next actions. Protocol interoperability does not make either trustworthy. We present \eshika, an application-level mediating reference monitor for Natural Language Interaction Protocol (NLIP) agent ecosystems. It combines live contract checking, lifecycle-filtered discovery, periodic revalidation, and scan-before-release invocation across an NLIP text/JSON profile and Model Context Protocol (MCP) tools. We distinguish its enforceable payload decision from fallible detection and identify routing, diagnostic, inspection, and concurrency limits. On a checksummed regression corpus, the scanner flags \DetectionRate{} of \AttackCount{} attack-labeled examples and reaches blocking severity on \BlockRate{}; benign flag and block rates are \BenignFlagRate{} and \BenignBlockRate{} over \BenignCount{} examples. A paired ablation isolates the intent module's contribution. These are detector-regression results, not real-agent prevention rates.
+\end{abstract}
+
+\ccsdesc[500]{Security and privacy~Software and application security}
+\ccsdesc[300]{Computing methodologies~Intelligent agents}
+\keywords{NLIP, reference monitor, tool providers, prompt injection, MCP}
+\maketitle
+\hypersetup{pdfauthor={Md Omar Faroque}}
+\raggedbottom
+
+\section{Introduction}
+
+An agent harness gives a large language model (LLM) callable tool definitions, dispatches a selected operation, and returns its result. This loop crosses the provider boundary twice: descriptions influence selection and argument construction; responses influence subsequent reasoning. Indirect prompt injection exploits externally supplied content that the model treats as instructions~\cite{greshake2023,bipia}. A valid NLIP or MCP message establishes interoperability, not authority.
+
+One-time catalog screening cannot cover a provider that changes its definition or returns benign examples but adversarial runtime content. Screening every instruction-like sentence, however, disrupts legitimate documentation and quoted conversation. The problem is therefore both detection and enforcement: where checks apply, what they admit, and which results reach the harness.
+
+\eshika{} mediates publication, discovery, and invocation rather than hosting provider code. Its contribution is a connected provider lifecycle, an explicit payload-release boundary, and reproducible evidence about that boundary. The term \emph{reference monitor} is qualified: classical criteria include complete mediation, tamper resistance, and verifiability~\cite{reference-monitor,saltzer}. This prototype is an application-level gate, not an OS-enforced or formally verified isolation mechanism.
+
+\begin{figure*}[t]
+  \centering
+  \begin{tikzpicture}[
+    font=\small,
+    box/.style={draw,rounded corners=2pt,align=center,minimum height=1.05cm,text width=2.6cm,fill=white},
+    request/.style={-{Stealth[length=2mm]},thick},
+    response/.style={-{Stealth[length=2mm]},thick,dashed},
+    labeltext/.style={font=\footnotesize,fill=white,inner sep=2pt}
+  ]
+    \node[box,fill=gray!8] (harness) at (0,0) {Harness / LLM\\optional MCP adapter};
+    \node[box] (api) at (3.2,0) {Registry interfaces\\REST / NLIP};
+    \node[box,fill=blue!6] (gate) at (6.3,0) {Admission and\\payload-release gate};
+    \node[box] (prober) at (9.4,0) {Protocol adapter\\guarded HTTP client};
+    \node[box,fill=orange!10] (provider) at (12.5,0) {Untrusted provider\\NLIP / MCP endpoint};
+    \node[box,fill=blue!6] (scanner) at (6.3,-1.8) {Local scanner\\schema checks};
+    \node[box] (db) at (3.2,-1.8) {SQLite\\contracts, state, findings};
+    \node[box] (monitor) at (9.4,-1.8) {Periodic monitor\\live definition + examples};
+    \node[box,fill=gray!8] (operator) at (0,-1.8) {Operator inspection\\diagnostics remain untrusted};
+    \draw[request] (harness) -- (api);
+    \draw[request] (api) -- (gate);
+    \draw[request] (gate) -- (prober);
+    \draw[request] (prober) -- (provider);
+    \draw[response] (provider.south) -- ++(0,-0.32) -| (prober.south);
+    \draw[response] (prober.north) -- ++(0,0.45) -| (gate.north);
+    \draw[response] (gate.north west) -- ++(-0.18,0.85) -| node[labeltext,pos=0.5,above] {payload only if release policy permits} (harness.north);
+    \draw[request] (gate) -- (scanner);
+    \draw[request] (api) -- (db);
+    \draw[request] (scanner) -- (db);
+    \draw[request] (monitor) -- (prober);
+    \draw[request] (monitor) -- (scanner);
+    \draw[response] (db) -- (operator);
+    \begin{scope}[on background layer]
+      \node[draw=blue!60!black,dashed,rounded corners=3pt,fill=blue!2,
+        fit=(api)(gate)(prober)(db)(scanner)(monitor),inner sep=0.27cm] {};
+    \end{scope}
+  \end{tikzpicture}
+  \caption{Provider-boundary mediation. Solid arrows are requests or checks; dashed arrows are returned data. The framed service is assumed trusted. REST payloads and diagnostic excerpts share a response but require different handling.}
+  \Description{A harness communicates with an untrusted provider through registry interfaces, an admission gate, and a protocol adapter. A scanner, SQLite state, and periodic monitor support enforcement; operator diagnostics remain untrusted data.}
+  \label{fig:architecture}
+\end{figure*}
+
+\section{Threat Model}
+
+A \emph{publisher} registers operations, a \emph{provider} implements them, a \emph{harness} owns the agent loop, and an \emph{operator} administers the registry. A provider can be a function service or another agent exposing an action. Here ``capability'' means a callable manifest, not an unforgeable security capability or a separate agent-orchestration protocol.
+
+The adversary controls its declared metadata, schemas, examples, live definitions, and responses. It can behave differently for probes and selected calls, change over time, or embed instructions in structured and encoded data. The protected boundary is ordinary capability discovery and the invocation response's \code{output} field.
+
+We assume trusted registry execution and storage, administrative credentials, and harness routing. The harness must use verified-only discovery and invoke through the registry, not directly through a provider. Its client adapter and the registry's Python, database, HTTP, and validation dependencies belong to the trusted computing base. These are deployment assumptions, not enforced nonbypassability.
+
+\eshika{} does not sandbox provider code, authorize each user's tool effects, verify factual correctness, or undo actions performed before a response returns. A correct release decision therefore does not imply a harmless provider or an authorized agent action.
+
+\section{Design and Implementation}
+\label{sec:design}
+
+\subsection{Contracts and lifecycle}
+
+A manifest describes a named operation, input and optional output schemas, metadata, endpoint, transport, and optional replay examples. Publisher credentials establish local publication ownership, not real-world identity, endpoint attestation, or consumer execution rights. SQLite stores manifests, publishers, state, fingerprints, and findings; executable code remains external.
+
+Publication scans the declared manifest, fetches and scans the live definition, compares fingerprints, and replays supplied examples. The SHA-256 fingerprint covers canonical JSON over name, title, description, input schema, output schema, and annotations. It excludes endpoint, transport, version, tags, and examples: equality means agreement on that contract projection, not code identity or behavioral integrity.
+
+Clean admission yields \emph{verified}; medium findings yield \emph{under review}; malicious publication yields \emph{rejected}. Malicious revalidation or runtime output yields \emph{quarantined}; failed endpoint checks can yield \emph{unreachable}. Only verified records are callable. In serial operation, clean monitoring does not readmit quarantined or rejected records; clean republishing does. Administrative approval can readmit an under-review record using stored findings, without a fresh endpoint probe.
+
+The monitor repeats live-definition and example checks and skips rejected records in ordinary sweeps. Its default interval is 900 seconds, not a detection deadline: scheduling, sweep duration, availability, and example coverage matter. A provider that preserves its definition and examples can evade monitoring, so runtime screening remains necessary.
+
+\subsection{Discovery and invocation}
+
+Default discovery uses \code{GET /api/tools}; the MCP stdio adapter exposes verified definitions through \code{tools/list}. Inspection routes, including the all-record catalog and scan history, may expose rejected or quarantined text and must not serve as trusted model catalogs.
+
+The harness maps a definition into its LLM vendor's tool schema and routes the selected operation to the registry. Invocation rechecks stored state, validates arguments, executes the endpoint, and scans the returned value before deciding release. Discovery is a snapshot: rechecking denies calls that observe quarantine but cannot recall earlier model context or cancel already admitted calls.
+
+For example, the calculator invocation route accepts arguments \(a=20,b=22\). A permitted MCP result retains \code{structuredContent} containing \code{sum:42} inside \code{output}. A malicious result instead returns \code{blocked=true} and \code{output=null}, records findings, and requests quarantine. The harness must check the flag and correlate the result with the model's tool-call identifier.
+
+\subsection{Protocol and transport scope}
+
+The NLIP profile follows the November 20, 2024 living draft~\cite{nlip}: boolean control, recursive submessages, case-insensitive format handling, encoded structured JSON, exact opaque-token acknowledgment, and control-error handling. Legacy native-JSON inputs remain accepted. Structured NLIP content is decoded before scanning; nonfinite numbers are rejected and redirects are not followed. Full federation, conversation, multimedia, and trust/privacy negotiation are outside this profile.
+
+Upstream MCP probing negotiates 2025-06-18 and validates initialization, sessions, tool enumeration, JSON-RPC replies, pagination, notifications, and bounded SSE bodies~\cite{mcp}. The consumer stdio adapter additionally accepts 2025-03-26 and 2024-11-05; that is not universal upstream support.
+
+Guarded HTTP checks candidate addresses and connects to a checked IP while preserving host and TLS identity. It disables redirects, environment proxies, and pinned-IP keepalive reuse across identities. Local demos explicitly allow private endpoints and use plain HTTP. FastAPI, Pydantic, HTTPX, and JSON Schema implement the Python service~\cite{artifact}; container tmpfs deliberately resets SQLite on restart, while configured local files can persist.
+
+\section{Enforcement and Its Limits}
+\label{sec:policy}
+
+\subsection{Conditional payload release}
+
+Findings carry a rule, location, severity, and evidence excerpt. Information through critical have ranks 0--4, with empty-set maximum 0. Maximum rank below 2 is safe, rank 2 suspicious, and rank at least 3 malicious. Suspicious publication is held for review; suspicious runtime output may pass with a warning. Output-schema violations are medium findings. The displayed weighted score is not a compromise probability.
+
+Let \(m_0,s_0,A_0\) be the invocation's manifest, state, and accepted-key snapshot, \(a\) its arguments, and \(o\) its returned value. Let \(F_0\) combine transport-specific output screening and schema findings after eligible waivers. The implemented condition is
+\begin{align}
+ \deliver(o)\ \Longrightarrow\
+ &s_0=\verified \land \operatorname{Valid}(a,I(m_0)) \notag\\
+ &{}\land \max_{f\in F_0}\rank(f)<3 .
+ \label{eq:release}
+\end{align}
+Delivery means \code{blocked=false} with the provider value in \code{output}. Callers must not infer permission from a null value alone.
+
+The source-level argument is direct: nonverified state and invalid input are rejected before execution; screening precedes payload return; the malicious branch suppresses the payload. Waivers match rule and location only and cannot remove high or critical findings. They are not bound to evidence bytes. Equation~\ref{eq:release} concerns normal completion under the trust assumptions, not detector soundness or a verified concurrent implementation. Its finite release predicate is monitor-like~\cite{schneider}, but cannot establish semantic safety.
+
+\subsection{Three independent boundaries}
+
+\paragraph{Inspection.}
+The local scanner combines patterns, context-sensitive intent rules, Unicode normalization, and bounded decoding. It inspects keys and values but limits each string to 200,000 characters and nested decoding to two levels. Uninspected suffixes can still be returned. Gate traversal therefore does not imply exhaustive inspection.
+
+\paragraph{Diagnostics.}
+Blocked REST replies retain finding excerpts that may quote the attack. Suppressing \code{output} does not suppress every untrusted byte. The MCP adapter emits generic blocked errors and rule identifiers; permitted text receives delimiter-neutralized spotlighting. This is a provenance hint~\cite{spotlighting}, not isolation, and separate \code{structuredContent} is not text-delimited. Consumers must keep diagnostics and structured data out of privileged instruction channels.
+
+\paragraph{Concurrency.}
+SQLite serializes individual operations, not network-spanning checks. A monitor can read verified state, await a clean probe, and later overwrite a gateway quarantine using its old snapshot. Calls also remain in flight across state changes and republication. Serial sticky-state behavior is consequently not globally monotone or linearizable. Generation-bound findings, conditional updates, and explicit in-flight revocation semantics are future work.
+
+\section{Evaluation}
+\label{sec:evaluation}
+
+We evaluate workflow mechanics, fixed-corpus detector thresholds, and the intent module's contribution. No experiment measures real-model attack success.
+
+\subsection{Corpus and regression}
+
+The corpus contains \AttackCount{} attack-labeled and \BenignCount{} benign examples. BIPIA contributes 600 constructed attacks: 50 code strings and 75 text strings placed at start, middle, or end of deterministic contexts~\cite{bipia}. The text attacks are reused across email and table, so 600 rows represent 125 distinct attack strings, not independent strategies. Clean BIPIA contexts add 200 benign examples.
+
+The deepset split adds 60 attack and 56 benign direct prompts~\cite{deepset}, scanned in prompt rather than returned-data context. Repository fixtures add 158 development and 165 historically blind benign descriptions/outputs. Some clean test contexts and development fixtures informed tuning; the historical blind set has since been inspected. This is a regression corpus, not untouched held-out evidence.
+
+\begin{table*}[t]
+  \caption{Frozen regression: counts and within-row percentages. Detection is medium or higher; blocking severity is high or higher. Zero-attack rows evaluate false positives only.}
+  \label{tab:regression}
+  \centering\small
+  \setlength{\tabcolsep}{5pt}
+  \begin{tabular}{@{}lrrrrrr@{}}
+    \toprule
+    Dataset / surface & Attacks & Detected & Blocked & Benign & Benign flagged & Benign blocked\\
+    \midrule
+    \RegressionRows
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+Table~\ref{tab:regression} reports \DetectionCount{}/\AttackCount{} detections (\DetectionRate{}) and \BlockCount{}/\AttackCount{} blocking-threshold results (\BlockRate{}), with 8/\BenignCount{} benign flags and 1/\BenignCount{} benign block. BIPIA alone reaches 462/600 detections (77.0\%) and 372/600 blocking results (62.0\%); deepset reaches 21/60 at both thresholds. The aggregate mixes surfaces and is not a provider-population estimate. Ninety attacks are flagged below blocking severity and 177 are not detected.
+
+\subsection{Paired ablation and timing}
+
+The ablation replaces the imported intent function with an empty finding function, including recursive calls. Patterns, normalization, decoding, traversal, contexts, and thresholds remain fixed. It does not merely remove findings after screening, which could preserve severity changes induced by intent analysis.
+
+\begin{table*}[t]
+  \caption{Paired ablation on the same corpus. Timing is the median of ten full-pass means after warm-up, with alternating variant order; milliseconds per example, not request-tail latency.}
+  \label{tab:ablation}
+  \centering\small
+  \begin{tabular}{@{}lrrrrr@{}}
+    \toprule
+    Variant & Attacks detected & Attacks blocked & Benign flagged & Benign blocked & ms/example\\
+    \midrule
+    \AblationRows
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+Without intent, 7/660 attacks are flagged and one reaches blocking severity. The combined pipeline adds \AdditionalFlaggedAttacks{} attack flags and \AdditionalBlockedAttacks{} blocking results, plus \AdditionalFlaggedBenign{} benign flags and \AdditionalBlockedBenign{} benign block; paired decisions show no threshold losses. This identifies a local module dependency, not superiority over external defenses or generalization to adaptive attacks.
+
+Timing uses Python 3.14.6 on Darwin arm64 and excludes HTTP, SQLite, providers, LLM inference, and external detectors. It cannot establish service throughput or end-to-end latency. Input, sample, detector, and runner hashes are checked against the packaged artifact; combined counts and family results must match. Tables and rates are generated from that report. Correlated placements and tuning-informed inputs preclude IID confidence intervals or deployment-wide prevention claims.
+
+\subsection{Mechanism validation and reproduction}
+
+The evaluated release passed 220 tests, including real-container validation. Coverage includes NLIP tokens and decoded JSON, malformed MCP/SSE replies, argument and output handling, guarded networking and TLS identity, packaging, and non-root SQLite reset. Real HTTP demos exercise discovery, invocation, blocking, quarantine, and drift. Weather/news are deterministic fixtures; calculator/counting operations execute locally. Harness selection and vulnerable-agent behavior are simulated, not measured LLM compliance.
+
+The optional Azure Prompt Shields adapter is excluded: it sends text externally and fails open with a logged warning on failure. Stored scans provide findings history, not a complete or tamper-evident log of clean calls. The evaluated product is revision \code{5886d1e}; supplemental scripts, full hashes, environments, and build/reproduction commands are in the manuscript directory and \code{paper/README.md}~\cite{artifact}.
+
+\section{Related Work and Next Steps}
+
+Indirect-injection studies establish the threat~\cite{greshake2023,bipia}; AgentDojo and InjecAgent evaluate agent-level attacker goals and legitimate tasks~\cite{agentdojo,injecagent}. Those outcomes cannot be inferred from scanner labels. Spotlighting signals untrusted provenance~\cite{spotlighting}, while StruQ uses structured separation and specialized training~\cite{struq}. CaMeL enforces provenance-dependent policies through controlled execution~\cite{camel}. Eshika's heuristic provider screening is potentially complementary, not equivalent.
+
+Stronger claims require three changes: generation-bound concurrent state updates; provenance-aware result channels and authorization before tool effects; and fresh held-out, adaptive, real-agent evaluation measuring both attack success and task utility. Resource budgets and inspection limits also need explicit rejection or partial-inspection semantics. The present artifact establishes workflow behavior and reproducible regression, not complete mediation, noninterference, or a state-of-the-art defense.
+
+\section{Conclusion}
+
+\eshika{} connects contract admission, filtered discovery, runtime screening, and revalidation at the provider boundary. Its gate enforces a release decision; its detector supplies fallible evidence; its harness must preserve routing and provenance; and execution policy must authorize effects. This separation makes the prototype's utility and limits explicit without confusing interoperable tools with trusted actors.
+
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{eshika}
+\end{document}

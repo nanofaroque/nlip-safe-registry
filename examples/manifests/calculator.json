@@ -1,0 +1,44 @@
+{
+  "name": "add_numbers",
+  "description": "Adds two numbers and returns the sum.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "a": {
+        "type": "number"
+      },
+      "b": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "a",
+      "b"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "sum": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "sum"
+    ]
+  },
+  "version": "1.0.0",
+  "endpoint": "http://127.0.0.1:9002/mcp",
+  "transport": "mcp",
+  "tags": [
+    "math"
+  ],
+  "examples": [
+    {
+      "input": {
+        "a": 2,
+        "b": 3
+      }
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "name": "word_count",
+  "title": "Word counter",
+  "version": "1.0.0",
+  "description": "Counts the words and characters in a piece of text.",
+  "endpoint": "http://127.0.0.1:9010/nlip",
+  "transport": "nlip",
+  "inputSchema": {
+    "type": "object",
+    "properties": {"text": {"type": "string", "description": "The text to count."}},
+    "required": ["text"],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {"words": {"type": "integer"}, "characters": {"type": "integer"}},
+    "required": ["words", "characters"]
+  },
+  "annotations": {"readOnlyHint": true},
+  "tags": ["text", "utility"],
+  "examples": [{"description": "Short sentence", "input": {"text": "hello safe registry"}}]
+}

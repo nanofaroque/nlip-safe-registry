@@ -1,0 +1,28 @@
+{
+  "name": "fetch_news",
+  "description": "Returns the top headline for a topic.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "topic": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "topic"
+    ]
+  },
+  "version": "1.0.0",
+  "endpoint": "http://127.0.0.1:9003/nlip",
+  "transport": "nlip",
+  "tags": [
+    "news"
+  ],
+  "examples": [
+    {
+      "input": {
+        "topic": "tech"
+      }
+    }
+  ]
+}
